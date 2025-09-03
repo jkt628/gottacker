@@ -24,4 +24,4 @@ require (
 	golang.org/x/sys v0.11.0 // indirect
 )
 
-replace github.com/gobwas/ws v1.4.0 => ../../gobwas/ws
+replace github.com/gobwas/ws v1.4.0 => github.com/jkt628/ws v0.0.0-20250903150129-80f4636d7470
