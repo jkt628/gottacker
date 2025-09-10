@@ -196,21 +196,23 @@ func main() {
 							logger.Error("Failed to send startScanning", "error", err)
 							return
 						}
-						err := ble.Scan(func(adapter *bluetooth.Adapter, device bluetooth.ScanResult) {
-							logger.Debug("found device:", "device", device)
-							localName := device.LocalName()
+						err := ble.Scan(func(adapter *bluetooth.Adapter, scan bluetooth.ScanResult) {
+							logger.Debug("found device:", "device", scan)
+							address := scan.Address.String()
+							peripheralId := strings.ToLower(strings.ReplaceAll(address, ":", ""))
+							localName := scan.LocalName()
 							if localName == "" {
-								localName = device.Address.String()
+								localName = peripheralId
 							}
 							if err := b.Write(map[string]any{
 								"type":         "discover",
-								"peripheralId": device.Address.String(),
-								"address":      device.Address.String(),
-								"rssi":         device.RSSI,
+								"peripheralId": peripheralId,
+								"address":      address,
+								"rssi":         scan.RSSI,
 								"advertisement": map[string]any{
 									"localName":        localName,
-									"serviceUuids":     device.ServiceUUIDs(),
-									"manufacturerData": device.ManufacturerData(),
+									"serviceUuids":     scan.ServiceUUIDs(),
+									"manufacturerData": scan.ManufacturerData(),
 								},
 							}); err != nil {
 								logger.Error("Failed to send discover", "error", err)
