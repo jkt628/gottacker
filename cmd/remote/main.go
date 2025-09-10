@@ -6,7 +6,7 @@ import (
 	"net"
 	"net/http"
 	"reflect"
-	//"time"
+	"strings"
 
 	"github.com/gobwas/ws"
 	"github.com/gobwas/ws/wsutil"
@@ -16,6 +16,7 @@ import (
 var (
 	serverAddr     = "[::]:2846"
 	defaultAdapter = "hci0"
+	peripherals    = make(map[string]bluetooth.ScanResult)
 )
 
 type background struct {
@@ -133,6 +134,57 @@ func (b *background) Write(msg map[string]any) error {
 	}
 }
 
+func (b *background) Explore(ble *bluetooth.Adapter, peripheralId string) {
+	rsp := map[string]any{
+		"type":         "explore",
+		"peripheralId": peripheralId,
+		"state":        "missing",
+	}
+	scan, ok := peripherals[peripheralId]
+	if !ok {
+		b.Write(rsp)
+		return
+	}
+	rsp["state"] = "start"
+	b.Write(rsp)
+	rsp["state"] = "failed"
+	defer b.Write(rsp)
+	device, err := ble.Connect(scan.Address, bluetooth.ConnectionParams{})
+	if err != nil {
+		rsp["error"] = err.Error()
+		return
+	}
+	defer device.Disconnect()
+	services, err := device.DiscoverServices(nil)
+	if err != nil {
+		rsp["error"] = err.Error()
+		return
+	}
+	xServices := make([]map[string]any, 0, len(services))
+	for _, service := range services {
+		xService := map[string]any{
+			"uuid": service.UUID().String(),
+		}
+		characteristics, err := service.DiscoverCharacteristics(nil)
+		if err != nil {
+			rsp["error"] = err.Error()
+			return
+		}
+		xCharacteristics := make([]map[string]any, 0, len(characteristics))
+		for _, characteristic := range characteristics {
+			xCharacteristic := map[string]any{
+				"uuid": characteristic.UUID().String(),
+				"name": characteristic.String(),
+			}
+			xCharacteristics = append(xCharacteristics, xCharacteristic)
+		}
+		xService["characteristics"] = xCharacteristics
+		xServices = append(xServices, xService)
+	}
+	rsp["servicesJsonData"] = xServices
+	rsp["state"] = "finished"
+}
+
 func main() {
 	post()
 
@@ -186,6 +238,15 @@ func main() {
 					case "write":
 					case "notify":
 					case "explore":
+						peripheralId, ok := req["peripheralId"].(string)
+						if !ok {
+							b.Write(map[string]any{
+								"type":    "error",
+								"message": "invalid peripheralId",
+							})
+							break
+						}
+						b.Explore(ble, peripheralId)
 					case "initialize":
 					case "clientConnection":
 					case "macAddress":
@@ -200,6 +261,7 @@ func main() {
 							logger.Debug("found device:", "device", scan)
 							address := scan.Address.String()
 							peripheralId := strings.ToLower(strings.ReplaceAll(address, ":", ""))
+							peripherals[peripheralId] = scan
 							localName := scan.LocalName()
 							if localName == "" {
 								localName = peripheralId
