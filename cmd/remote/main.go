@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net"
 	"net/http"
+	"reflect"
 	//"time"
 
 	"github.com/gobwas/ws"
@@ -22,6 +23,39 @@ type background struct {
 	Response, Request chan map[string]any
 	Ctx               context.Context
 	Cancel            context.CancelFunc
+}
+
+func deepCopy(src any) any {
+	if src == nil {
+		return nil
+	}
+	t := reflect.TypeOf(src)
+	v := reflect.ValueOf(src)
+	switch t.Kind() {
+	case reflect.Map:
+		dst := reflect.MakeMap(t)
+		for _, k := range v.MapKeys() {
+			dst.SetMapIndex(k, reflect.ValueOf(deepCopy(v.MapIndex(k).Interface())))
+		}
+		return dst.Interface()
+	case reflect.Slice:
+		dst := reflect.MakeSlice(t, 0, v.Len())
+		for i := 0; i < v.Len(); i++ {
+			dst = reflect.Append(dst, reflect.ValueOf(deepCopy(v.Index(i).Interface())))
+		}
+		return dst.Interface()
+	case reflect.Struct:
+		dst := reflect.New(t).Elem()
+		for i := 0; i < t.NumField(); i++ {
+			dst.Field(i).Set(reflect.ValueOf(deepCopy(v.Field(i).Interface())))
+		}
+		return dst.Interface()
+	case reflect.Ptr:
+		dst := reflect.New(t.Elem())
+		dst.Elem().Set(reflect.ValueOf(deepCopy(v.Elem().Interface())))
+		return dst.Interface()
+	}
+	return src
 }
 
 // gobwas/ws is thread-safe only unidirectionally and does not promote conn.Close() faithfully so
@@ -94,7 +128,7 @@ func (b *background) Write(msg map[string]any) error {
 	select {
 	case <-b.Ctx.Done():
 		return b.Ctx.Err()
-	case b.Response <- msg:
+	case b.Response <- deepCopy(msg).(map[string]any):
 		return nil
 	}
 }
