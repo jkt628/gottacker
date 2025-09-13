@@ -14,7 +14,6 @@ Work-alike [gattacker] written in [Go](https://go.dev).
 
 * remote
   * compatible with [gattacker] ws-slave.js
-  * compatible with [tinygo](https://tinygo.org/)
 * intercept
   * pipeline architecture allows
     * logging
