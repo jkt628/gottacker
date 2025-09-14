@@ -1,7 +1,16 @@
 {
+        "ignorePaths": [
+                "go.mod",
+                "go.sum"
+        ],
         "words": [
                 "gattacker",
                 "GOARCH",
-                "gottacker"
+                "gottacker",
+                "RSSI",
+                "tinygo",
+                "wsjson",
+                "xdigit",
+                "zolstein"
         ]
 }

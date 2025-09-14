@@ -5,3 +5,4 @@ remote remote.arm: *.go
 .PHONY: clean
 clean:
 	rm -f remote remote.arm
+	go clean -cache
