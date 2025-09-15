@@ -34,13 +34,7 @@ func (g *Gattacker) send(w any) error {
 	return wsjson.Write(g.ctx, g.c, w)
 }
 
-type Handler interface {
-	Handle(g *Gattacker, request map[string]any) error
-}
-
-type Scanner struct{}
-
-func (s *Scanner) Handle(g *Gattacker, r map[string]any) error {
+func Scan(g *Gattacker, r map[string]any) error {
 	if err := g.send(map[string]any{
 		"type": "startScanning",
 	}); err != nil {
@@ -71,8 +65,8 @@ func (s *Scanner) Handle(g *Gattacker, r map[string]any) error {
 	return nil
 }
 
-var handlers = map[string]Handler{
-	"startScanning": &Scanner{},
+var handlers = map[string]func(g *Gattacker, r map[string]any) error{
+	"startScanning": Scan,
 }
 
 func gattacker(w http.ResponseWriter, r *http.Request) {
@@ -120,7 +114,7 @@ func gattacker(w http.ResponseWriter, r *http.Request) {
 				"error": "unknown action",
 			})
 		}
-		err := handler.Handle(g, req)
+		err := handler(g, req)
 		if err != nil {
 			logger.Error("Handle", "err", err)
 			g.send(map[string]any{
