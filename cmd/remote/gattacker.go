@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/hex"
 	"net/http"
 	"time"
 
@@ -65,8 +66,88 @@ func Scan(g *Gattacker, r map[string]any) error {
 	return nil
 }
 
+func Explore(g *Gattacker, r map[string]any) error {
+	peripheralId := r["peripheralId"].(string)
+	w := map[string]any{
+		"type":         "explore",
+		"peripheralId": peripheralId,
+		"state":        "start",
+	}
+	if err := g.send(w); err != nil {
+		return err
+	}
+	w["state"] = "failed"
+	defer g.send(w)
+
+	filter := func(a ble.Advertisement) bool {
+		return PeripheralId(a.Addr().String()) == peripheralId
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	cn, err := ble.Connect(ctx, filter)
+	if err != nil {
+		logger.Error("Connect", "err", err)
+		return err
+	}
+	defer cn.CancelConnection()
+	p, err := cn.DiscoverProfile(true)
+	if err != nil {
+		logger.Error("DiscoverProfile", "err", err)
+		return err
+	}
+
+	// depth-first reformat profile for gattacker
+	services := []map[string]any{}
+	for _, s := range p.Services {
+		characteristics := []map[string]any{}
+		for _, c := range s.Characteristics {
+			descriptors := []map[string]any{}
+			for _, d := range c.Descriptors {
+				descriptor := map[string]any{
+					"uuid":   d.UUID.String(),
+					"handle": d.Handle,
+				}
+				if b, err := cn.ReadDescriptor(d); err == nil {
+					value := hex.EncodeToString(b)
+					descriptor["value"] = value
+					descriptor["asciiValue"] = PrintableValue(value)
+				}
+				descriptors = append(descriptors, descriptor)
+			}
+			characteristic := map[string]any{
+				"uuid":        c.UUID.String(),
+				"name":        ble.Name(c.UUID),
+				"properties":  CharacteristicProperties(c.Property),
+				"value":       "",
+				"descriptors": descriptors,
+				"startHandle": c.Handle,
+				"valueHandle": c.ValueHandle,
+			}
+			if b, err := cn.ReadCharacteristic(c); err == nil {
+				value := hex.EncodeToString(b)
+				characteristic["value"] = value
+				characteristic["asciiValue"] = PrintableValue(value)
+			}
+			characteristics = append(characteristics, characteristic)
+		}
+		services = append(services, map[string]any{
+			"uuid":            PrettyUUID(s.UUID),
+			"name":            ble.Name(s.UUID),
+			"type":            ble.Type(s.UUID),
+			"startHandle":     s.Handle,
+			"endHandle":       s.EndHandle,
+			"characteristics": characteristics,
+		})
+	}
+	w["servicesJsonData"] = services
+	w["state"] = "finished"
+	// sent by defer above
+	return nil
+}
+
 var handlers = map[string]func(g *Gattacker, r map[string]any) error{
 	"startScanning": Scan,
+	"explore":       Explore,
 }
 
 func gattacker(w http.ResponseWriter, r *http.Request) {
